@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Slide Transfer P2P</title>
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <style>
+        body { margin: 0; background: #0f0f0f; color: white; font-family: sans-serif; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; }
+        #status { position: fixed; top: 20px; color: #33bbff; font-weight: bold; }
+        #pad { width: 80vw; height: 60vh; border: 3px dashed #444; border-radius: 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; transition: all 0.3s; position: relative; }
+        .active { border-color: #33bbff; background: #112233; }
+        #preview { max-width: 90%; max-height: 80%; border-radius: 10px; display: none; }
+        .btn-ready { background: #33bbff; color: black; padding: 15px 30px; border: none; border-radius: 50px; font-weight: bold; margin-top: 20px; }
+    </style>
+</head>
+<body>
+
+    <div id="status">Iniciando conexión...</div>
+    
+    <div id="pad">
+        <img id="preview" src="">
+        <p id="msg">Toca para cargar archivo</p>
+        <input type="file" id="fileInput" hidden>
+    </div>
+
+    <div id="id-display" style="margin-top: 20px; font-size: 0.8em; color: #888;"></div>
+
+    <script>
+        const peer = new Peer(); // Crea un ID aleatorio
+        let conn;
+        let selectedFile = null;
+        let touchStartX = 0;
+
+        const status = document.getElementById('status');
+        const pad = document.getElementById('pad');
+        const fileInput = document.getElementById('fileInput');
+        const preview = document.getElementById('preview');
+
+        // 1. Al abrir, mostrar ID
+        peer.on('open', (id) => {
+            document.getElementById('id-display').innerText = "Tu ID: " + id;
+            status.innerText = "Comparte tu ID o conecta con otro";
+            
+            // Si quieres conectar automáticamente, puedes pedir el ID del otro
+            const partnerId = prompt("Introduce el ID del otro dispositivo (déjalo vacío si este es el receptor):");
+            if (partnerId) {
+                conn = peer.connect(partnerId);
+                setupChat();
+            }
+        });
+
+        // 2. Escuchar conexión entrante
+        peer.on('connection', (connection) => {
+            conn = connection;
+            setupChat();
+        });
+
+        function setupChat() {
+            status.innerText = "¡CONECTADO! Carga y desliza.";
+            conn.on('data', (data) => {
+                // RECIBIR ARCHIVO
+                const blob = new Blob([data.file], {type: data.type});
+                const url = URL.createObjectURL(blob);
+                preview.src = url;
+                preview.style.display = 'block';
+                document.getElementById('msg').innerText = "¡Archivo Recibido!";
+                
+                // Opción para descargar automáticamente
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = data.name;
+                a.click();
+            });
+        }
+
+        // 3. Lógica de carga y gesto
+        pad.onclick = () => fileInput.click();
+
+        fileInput.onchange = (e) => {
+            selectedFile = e.target.files[0];
+            if (selectedFile) {
+                document.getElementById('msg').innerText = selectedFile.name;
+                if (selectedFile.type.startsWith('image/')) {
+                    preview.src = URL.createObjectURL(selectedFile);
+                    preview.style.display = 'block';
+                }
+            }
+        };
+
+        pad.addEventListener('touchstart', e => touchStartX = e.changedTouches[0].screenX);
+        
+        pad.addEventListener('touchend', e => {
+            let touchEndX = e.changedTouches[0].screenX;
+            if (touchEndX > touchStartX + 150 && selectedFile && conn) {
+                sendFiles();
+            }
+        });
+
+        function sendFiles() {
+            status.innerText = "Enviando...";
+            pad.style.transform = "translateX(200%)";
+            pad.style.transition = "transform 0.4s ease-in";
+
+            // Enviar como ArrayBuffer (más rápido)
+            selectedFile.arrayBuffer().then(buffer => {
+                conn.send({
+                    file: buffer,
+                    name: selectedFile.name,
+                    type: selectedFile.type
+                });
+                
+                setTimeout(() => {
+                    pad.style.transition = "none";
+                    pad.style.transform = "translateX(0)";
+                    status.innerText = "Enviado con éxito";
+                }, 500);
+            });
+        }
+    </script>
+</body>
+</html>
